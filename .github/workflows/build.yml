@@ -2,12 +2,10 @@ name: Build Super Smash Flash APK
 
 on:
   workflow_dispatch:
-    inputs:
-      zip_file:
-        description: 'ZIP del proyecto subido al repositorio (ruta desde la raíz)'
-        required: true
-        default: 'update.zip'
-        type: string
+  push:
+    paths:
+      - "update.zip"
+      - ".github/workflows/build.yml"
 
 permissions:
   contents: read
@@ -19,46 +17,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify and extract project ZIP
-        shell: bash
+      - name: Check update ZIP
         run: |
-          ZIP_FILE="${{ inputs.zip_file }}"
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "No se encontró el ZIP: $ZIP_FILE"
-            echo "Sube el ZIP al repositorio y escribe su ruta en el formulario de Actions."
+          if [ ! -f update.zip ]; then
+            echo "ERROR: No se encontró update.zip en la raíz del repositorio."
             exit 1
           fi
-          mkdir -p "$RUNNER_TEMP/ssf-project"
-          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/ssf-project"
-          PROJECT_ROOT="$(find "$RUNNER_TEMP/ssf-project" -type f -name settings.gradle -printf '%h\n' -quit)"
-          if [ -z "$PROJECT_ROOT" ]; then
-            PROJECT_ROOT="$(find "$RUNNER_TEMP/ssf-project" -type f -name settings.gradle.kts -printf '%h\n' -quit)"
-          fi
-          if [ -z "$PROJECT_ROOT" ] || [ ! -d "$PROJECT_ROOT/app" ]; then
-            echo "El ZIP no contiene un proyecto Android Gradle reconocible (settings.gradle y app/)."
-            exit 1
-          fi
-          rsync -a --exclude=".github" "$PROJECT_ROOT"/ "$GITHUB_WORKSPACE"/
-          echo "Proyecto extraído desde: $PROJECT_ROOT"
+          unzip -t update.zip
+
+      - name: Extract Android project
+        run: |
+          unzip -o update.zip -d .
+          test -f settings.gradle
+          test -f build.gradle
+          test -d app
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK and NDK
-        run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 cmake;3.22.1 ndk;27.2.12479018"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
